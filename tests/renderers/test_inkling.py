@@ -15,6 +15,7 @@ from vllm.entrypoints.openai.chat_completion.protocol import ChatCompletionReque
 from vllm.renderers.inkling import (
     InklingRenderer,
     _HfBackedTmlTokenizer,
+    _Inkling2TextBatch,
     _resolve_inkling2_reasoning_effort,
     _resolve_reasoning_effort,
 )
@@ -1041,3 +1042,19 @@ def test_inkling2_payload_text_never_encodes_framing_tokens(inkling2_hf_tokenize
     tokenizer = _HfBackedTmlTokenizer(inkling2_hf_tokenizer, split_special_tokens=True)
     assert tokenizer.encode_special("<|end_message|>") == 200010
     assert 200010 not in tokenizer.encode_text("<|end_message|>")
+
+
+def test_inkling2_batched_payloads_preserve_framing(inkling2_hf_tokenizer):
+    tokenizer = _HfBackedTmlTokenizer(inkling2_hf_tokenizer, split_special_tokens=True)
+    messages = [
+        {"role": "user", "content": ["a", "", "<|end_message|>", "中文🙂"]},
+        {"role": "assistant", "reasoning": "check", "content": "b"},
+        {"role": "tool", "name": "search", "content": "result"},
+        {"role": "assistant", "content": "prefix"},
+    ]
+    expected = render_inkling2_messages(
+        messages, tokenizer, continue_final_message=True
+    )
+    batch = _Inkling2TextBatch(tokenizer)
+    framing = render_inkling2_messages(messages, batch, continue_final_message=True)
+    assert batch.finish(framing) == expected
